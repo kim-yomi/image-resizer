@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Square Fit Optimizer</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Import Map to handle React and Icon dependencies -->
+    <script type="importmap">
+    {
+        "imports": {
+            "react": "https://esm.sh/react@18.2.0",
+            "react-dom/client": "https://esm.sh/react-dom@18.2.0/client",
+            "lucide-react": "https://esm.sh/lucide-react@0.303.0"
+        }
+    }
+    </script>
+    
+    <!-- Babel for JSX transformation in the browser -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <style>
+        /* Custom scrollbar for a cleaner look */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #1e293b; 
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #475569; 
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #64748b; 
+        }
+    </style>
+</head>
+<body class="bg-slate-900">
+    <div id="root"></div>
+
+    <script type="text/babel" data-type="module">
+        import React, { useState, useRef, useEffect } from 'react';
+        import { createRoot } from 'react-dom/client';
+        import { Upload, Download, Image as ImageIcon, RefreshCw, Smartphone, Monitor, Sliders, Layers } from 'lucide-react';
+
+        function App() {
+            const [image, setImage] = useState(null);
+            const [fileName, setFileName] = useState('optimized-image');
+            const [isDragging, setIsDragging] = useState(false);
+            const [isProcessing, setIsProcessing] = useState(false);
+            
+            // Customization State
+            const [blurAmount, setBlurAmount] = useState(80);
+            const [shadowAmount, setShadowAmount] = useState(60);
+
+            const canvasRef = useRef(null);
+
+            // Constants
+            const CANVAS_SIZE = 3000;
+
+            const processImage = (imgObj) => {
+                const canvas = canvasRef.current;
+                if (!canvas || !imgObj) return;
+                const ctx = canvas.getContext('2d');
+
+                // Reset canvas state
+                ctx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+                ctx.shadowColor = 'transparent';
+                ctx.shadowBlur = 0;
+                ctx.filter = 'none';
+
+                // 1. Calculate Background Dimensions (Cover/Fill)
+                const scaleBg = Math.max(CANVAS_SIZE / imgObj.width, CANVAS_SIZE / imgObj.height);
+                const wBg = imgObj.width * scaleBg;
+                const hBg = imgObj.height * scaleBg;
+                const xBg = (CANVAS_SIZE - wBg) / 2;
+                const yBg = (CANVAS_SIZE - hBg) / 2;
+
+                // 2. Draw Background
+                if (blurAmount > 0) {
+                    ctx.save();
+                    // Dynamic blur amount
+                    ctx.filter = `blur(${blurAmount}px) brightness(0.7)`; 
+                    // Draw significantly larger to prevent white edges fading in from the blur
+                    const bleed = blurAmount * 3; 
+                    ctx.drawImage(imgObj, xBg - bleed, yBg - bleed, wBg + (bleed * 2), hBg + (bleed * 2));
+                    ctx.restore();
+                } else {
+                    ctx.save();
+                    ctx.filter = 'brightness(0.4)';
+                    ctx.drawImage(imgObj, xBg, yBg, wBg, hBg);
+                    ctx.restore();
+                }
+
+                // 3. Calculate Foreground Dimensions (Contain/Fit)
+                const scaleFg = Math.min(CANVAS_SIZE / imgObj.width, CANVAS_SIZE / imgObj.height);
+                const wFg = imgObj.width * scaleFg;
+                const hFg = imgObj.height * scaleFg;
+                const xFg = (CANVAS_SIZE - wFg) / 2;
+                const yFg = (CANVAS_SIZE - hFg) / 2;
+
+                // 4. Draw Foreground
+                ctx.save();
+                
+                if (shadowAmount > 0) {
+                    ctx.shadowColor = 'rgba(0, 0, 0, 0.6)';
+                    ctx.shadowBlur = shadowAmount;
+                    // Scale offset slightly with shadow size for natural look
+                    ctx.shadowOffsetY = shadowAmount * 0.3; 
+                    ctx.shadowOffsetX = 0;
+                }
+
+                ctx.drawImage(imgObj, xFg, yFg, wFg, hFg);
+                ctx.restore();
+
+                setIsProcessing(false);
+            };
+
+            const handleFile = (file) => {
+                if (!file) return;
+                
+                setIsProcessing(true);
+                const name = file.name.substring(0, file.name.lastIndexOf('.')) || file.name;
+                setFileName(`${name}_3000sq`);
+
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    const img = new Image();
+                    img.onload = () => {
+                        setImage(img);
+                        // Process will be triggered by useEffect
+                    };
+                    img.src = e.target.result;
+                };
+                reader.readAsDataURL(file);
+            };
+
+            const onFileChange = (e) => {
+                handleFile(e.target.files[0]);
+            };
+
+            const onDragOver = (e) => {
+                e.preventDefault();
+                setIsDragging(true);
+            };
+
+            const onDragLeave = (e) => {
+                e.preventDefault();
+                setIsDragging(false);
+            };
+
+            const onDrop = (e) => {
+                e.preventDefault();
+                setIsDragging(false);
+                if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+                    handleFile(e.dataTransfer.files[0]);
+                }
+            };
+
+            const downloadImage = () => {
+                const canvas = canvasRef.current;
+                if (!canvas) return;
+
+                const link = document.createElement('a');
+                link.download = `${fileName}.jpg`;
+                link.href = canvas.toDataURL('image/jpeg', 0.9); 
+                link.click();
+            };
+
+            // Re-process whenever image OR sliders change
+            useEffect(() => {
+                if (image) {
+                    const timer = setTimeout(() => {
+                        processImage(image);
+                    }, 10);
+                    return () => clearTimeout(timer);
+                }
+            }, [image, blurAmount, shadowAmount]);
+
+            return (
+                <div className="min-h-screen bg-slate-900 text-slate-100 font-sans selection:bg-indigo-500 selection:text-white">
+                    
+                    {/* Header */}
+                    <header className="bg-slate-800 border-b border-slate-700 shadow-lg">
+                        <div className="max-w-6xl mx-auto px-4 py-6 flex items-center justify-between">
+                            <div className="flex items-center gap-3">
+                                <div className="bg-indigo-600 p-2 rounded-lg">
+                                    <ImageIcon size={24} className="text-white" />
+                                </div>
+                                <div>
+                                    <h1 className="text-xl font-bold text-white tracking-tight">Square Fit Optimizer</h1>
+                                    <p className="text-xs text-slate-400 font-medium">3000 x 3000px Auto-Resizer</p>
+                                </div>
+                            </div>
+                            <div className="hidden md:flex gap-4 text-sm text-slate-400">
+                                <span className="flex items-center gap-1"><Monitor size={14}/> Desktop Optimized</span>
+                                <span className="flex items-center gap-1"><Smartphone size={14}/> Mobile Ready</span>
+                            </div>
+                        </div>
+                    </header>
+
+                    <main className="max-w-6xl mx-auto px-4 py-8">
+                        
+                        {/* Main Grid */}
+                        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+                            
+                            {/* Left Column: Controls & Upload */}
+                            <div className="lg:col-span-4 space-y-6">
+                                
+                                {/* Upload Area */}
+                                <div 
+                                    className={`
+                                        relative border-2 border-dashed rounded-2xl p-8 transition-all duration-300 ease-in-out flex flex-col items-center justify-center text-center cursor-pointer group
+                                        ${isDragging ? 'border-indigo-500 bg-indigo-500/10' : 'border-slate-600 hover:border-slate-400 hover:bg-slate-800'}
+                                        ${image ? 'h-32' : 'h-64'}
+                                    `}
+                                    onDragOver={onDragOver}
+                                    onDragLeave={onDragLeave}
+                                    onDrop={onDrop}
+                                    onClick={() => document.getElementById('fileInput').click()}
+                                >
+                                    <input 
+                                        type="file" 
+                                        id="fileInput" 
+                                        className="hidden" 
+                                        accept="image/*" 
+                                        onChange={onFileChange} 
+                                    />
+                                    
+                                    <div className="bg-slate-700 p-3 rounded-full mb-3 group-hover:scale-110 transition-transform duration-300">
+                                        {image ? <RefreshCw size={20} className="text-indigo-400" /> : <Upload size={28} className="text-indigo-400" />}
+                                    </div>
+                                    
+                                    <h3 className="text-base font-semibold text-white mb-1">
+                                        {image ? 'Change Image' : 'Upload Image'}
+                                    </h3>
+                                    {!image && <p className="text-xs text-slate-400 max-w-[200px]">Drag & drop or click to browse</p>}
+                                </div>
+
+                                {/* Settings Panel - Only visible when image is loaded */}
+                                {image && (
+                                    <div className="bg-slate-800 rounded-xl p-6 border border-slate-700 shadow-sm space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
+                                        <div className="flex items-center gap-2 mb-2 border-b border-slate-700 pb-4">
+                                            <Sliders size={18} className="text-indigo-400" />
+                                            <h3 className="text-sm font-bold text-slate-300 uppercase tracking-wider">Adjustments</h3>
+                                        </div>
+
+                                        {/* Blur Slider */}
+                                        <div className="space-y-3">
+                                            <div className="flex justify-between text-sm">
+                                                <label className="text-slate-300 font-medium flex items-center gap-2">
+                                                    <Layers size={14} /> Background Blur
+                                                </label>
+                                                <span className="text-indigo-400 font-mono">{blurAmount}px</span>
+                                            </div>
+                                            <input 
+                                                type="range" 
+                                                min="0" 
+                                                max="200" 
+                                                value={blurAmount} 
+                                                onChange={(e) => setBlurAmount(Number(e.target.value))}
+                                                className="w-full h-2 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-indigo-500 hover:accent-indigo-400 transition-all"
+                                            />
+                                        </div>
+
+                                        {/* Shadow Slider */}
+                                        <div className="space-y-3">
+                                            <div className="flex justify-between text-sm">
+                                                <label className="text-slate-300 font-medium flex items-center gap-2">
+                                                    <Layers size={14} /> Shadow Intensity
+                                                </label>
+                                                <span className="text-indigo-400 font-mono">{shadowAmount}px</span>
+                                            </div>
+                                            <input 
+                                                type="range" 
+                                                min="0" 
+                                                max="200" 
+                                                value={shadowAmount} 
+                                                onChange={(e) => setShadowAmount(Number(e.target.value))}
+                                                className="w-full h-2 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-indigo-500 hover:accent-indigo-400 transition-all"
+                                            />
+                                        </div>
+                                    </div>
+                                )}
+
+                                {/* Action Buttons */}
+                                {image && (
+                                    <button 
+                                        onClick={downloadImage}
+                                        className="w-full py-4 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-semibold shadow-lg shadow-indigo-900/20 flex items-center justify-center gap-2 transition-all transform hover:-translate-y-0.5 active:translate-y-0"
+                                    >
+                                        <Download size={20} />
+                                        Download Image
+                                    </button>
+                                )}
+                            </div>
+
+                            {/* Right Column: Preview */}
+                            <div className="lg:col-span-8">
+                                <div className="bg-slate-800 rounded-2xl p-1 border border-slate-700 shadow-2xl overflow-hidden">
+                                    <div className="bg-slate-900/50 rounded-xl overflow-hidden relative aspect-square w-full flex items-center justify-center">
+                                        
+                                        {!image && (
+                                            <div className="text-center p-10 opacity-30">
+                                                <ImageIcon size={80} className="mx-auto mb-4" />
+                                                <p className="text-xl">Preview will appear here</p>
+                                            </div>
+                                        )}
+
+                                        {/* The Canvas */}
+                                        <canvas 
+                                            ref={canvasRef}
+                                            width={CANVAS_SIZE}
+                                            height={CANVAS_SIZE}
+                                            className={`w-full h-full object-contain ${!image ? 'hidden' : 'block'}`}
+                                        />
+                                        
+                                        {isProcessing && (
+                                            <div className="absolute inset-0 bg-black/70 flex items-center justify-center z-10">
+                                                <div className="animate-spin rounded-full h-12 w-12 border-4 border-indigo-500 border-t-transparent"></div>
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+                                
+                                <div className="mt-4 text-center lg:text-right">
+                                <p className="text-xs text-slate-500">
+                                    {image ? 'Preview scaled down for display. Output is full 3000px resolution.' : 'Ready to process.'}
+                                </p>
+                                </div>
+                            </div>
+
+                        </div>
+                    </main>
+                </div>
+            );
+        }
+
+        const root = createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
